@@ -22,32 +22,57 @@ await using var db = serviceProvider.GetRequiredService<DbConnection>();
 await db.ExecuteAsync(@"
     CREATE TABLE IF NOT EXISTS public.test (
         id SERIAL PRIMARY KEY,
-        complex_type JSONB NOT NULL
+        complex_type JSONB NOT NULL,
+        enum_value VARCHAR(128)
     )");
 
+await TestEnum(EnumValue.Admin);
 
-await db.Table.InsertAsync(() => new Table
+async Task InsertTest()
 {
-    Id = 1,
-    ComplexType = new ComplexType
+    await db.Table.InsertAsync(() => new Table
     {
-        Id = 2,
-    }
-});
+        Id = 1,
+        ComplexType = new ComplexType
+        {
+            Id = 2,
+        },
+        EnumValue = EnumValue.Admin
+    });
 
-var inserted = await db.Table.FirstAsync();
-Console.WriteLine($"Id={inserted?.Id}, ComplexType.Id={inserted?.ComplexType.Id}");
-Console.WriteLine("Record inserted successfully.");
+    var inserted = await db.Table.FirstAsync();
+    Console.WriteLine($"Id={inserted?.Id}, ComplexType.Id={inserted?.ComplexType.Id}");
+    Console.WriteLine("Record inserted successfully.");
+}
+
+async Task TestEnum(EnumValue? value)
+{
+    var query = db.Table.AsQueryable();
+
+    if (value.HasValue)
+        query = query.Where(t => t.EnumValue == value.Value);
+
+    await query.CountAsync();
+}
 
 public sealed class Table
 {
     public required int Id { get; init; }
+
     public required ComplexType ComplexType { get; init; }
+
+    public required EnumValue EnumValue { get; init; }
 }
 
-public sealed record ComplexType
+public sealed class ComplexType
 {
     public required int Id { get; init; }
+}
+
+public enum EnumValue
+{
+    Admin,
+    User
 }
 
 public static class DatabaseConfig
@@ -66,6 +91,12 @@ public static class DatabaseConfig
                .Property(x => x.Id)
                  .HasColumnName("id");
 
+        builder.Property(x => x.EnumValue).HasColumnName("enum_value").HasDataType(DataType.VarChar)
+            .HasConversion(
+                v => v.ToCamelCase(),
+                v => Enum.Parse<EnumValue>(v, true)
+            );
+
         builder.Property(x => x.ComplexType)
                .HasColumnName("complex_type")
                .HasDbType("jsonb")
@@ -73,6 +104,12 @@ public static class DatabaseConfig
                    obj => JsonSerializer.Serialize(obj, options),
                    json => JsonSerializer.Deserialize<ComplexType>(json, options)!);
     }
+
+    public static string ToCamelCase<T>(this T status) where T : Enum
+    {
+        return char.ToLower(status.ToString()[0]) + status.ToString()[1..];
+    }
+
 }
 
 public class DbConnection : DataConnection
